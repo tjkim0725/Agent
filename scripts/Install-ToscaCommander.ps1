@@ -69,6 +69,30 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+function Get-InstalledToscaProduct {
+    # 설치 제품 목록(정보용). Get-ItemProperty ...\Uninstall\* 는 값이 깨진 항목이 하나만 있어도
+    # Windows PowerShell 5.1에서 종료 오류를 낼 수 있으므로 키별로 읽고 읽지 못한 키는 건너뜁니다.
+    $roots = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall',
+             'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall'
+    foreach ($root in $roots) {
+        $keys = @()
+        try { if (Test-Path -LiteralPath $root) { $keys = @(Get-ChildItem -LiteralPath $root -ErrorAction SilentlyContinue) } } catch { $keys = @() }
+        foreach ($key in $keys) {
+            try {
+                $name = [string]$key.GetValue('DisplayName')
+                if ($name -match 'Tosca|Tricentis') {
+                    [pscustomobject]@{
+                        DisplayName     = $name
+                        DisplayVersion  = [string]$key.GetValue('DisplayVersion')
+                        InstallDate     = [string]$key.GetValue('InstallDate')
+                        InstallLocation = [string]$key.GetValue('InstallLocation')
+                    }
+                }
+            } catch { Write-Verbose "레지스트리 키를 읽지 못했습니다: $($key.Name)" }
+        }
+    }
+}
+
 if (-not (Test-Path -LiteralPath $Installer)) {
     throw "설치 파일을 찾을 수 없습니다: $Installer"
 }
@@ -125,10 +149,7 @@ if ($PSCmdlet.ShouldProcess($Installer, "무인 설치 실행 ($argumentString)"
     }
 
     # ── 설치 확인 ──────────────────────────────────────────────────────────────────────
-    $installed = Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*',
-                                  'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
-        Where-Object { $_.DisplayName -match 'Tosca|Tricentis' } |
-        Select-Object DisplayName, DisplayVersion, InstallLocation
+    $installed = Get-InstalledToscaProduct | Select-Object DisplayName, DisplayVersion, InstallLocation
     $installed | Format-Table -AutoSize | Out-String -Width 220 | Write-Host
 
     # ── 라이선스 연결 (선택) ─────────────────────────────────────────────────────────────

@@ -60,7 +60,7 @@ def collected(ps, tmp_path):
     )
     r = ps(body, timeout=300)
     zips = list(out.glob("ToscaLogs_*.zip"))
-    assert zips, r
+    assert zips, str(r)
     with zipfile.ZipFile(zips[0]) as z:
         return {n.replace("\\", "/"): z.read(n).decode("utf-8-sig", errors="replace") for n in z.namelist()}
 

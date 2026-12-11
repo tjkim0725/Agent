@@ -28,4 +28,4 @@ def test_scripts_parse_as_windows_powershell_51_reads_them(tmp_path):
         "exit $LASTEXITCODE\n",
         tmp_path,
     )
-    assert r.code == 0, r
+    assert r.code == 0, str(r)

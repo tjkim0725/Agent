@@ -100,7 +100,7 @@ def line(r, prefix):
 
 def test_successful_backup_restarts_services_and_prunes_old(ps, env):
     r = run_backup(ps, env)
-    assert r.code == 0, r
+    assert r.code == 0, str(r)
     assert "ToscaA=Running" in line(r, "STATE=") and "ToscaB=Running" in line(r, "STATE=")
     [created] = new_backups(env)
     assert not created.name.endswith("_FAILED")
@@ -113,9 +113,9 @@ def test_stop_failure_restarts_services_already_stopped(ps, env):
     """Reported: stopping ToscaB failed and ToscaA, already stopped, was never restarted."""
     r = run_backup(ps, env, fail_stop=["ToscaB"])
     calls = line(r, "CALLS=").split(",")
-    assert "stop:ToscaA" in calls and "start:ToscaA" in calls, r
-    assert "ToscaA=Running" in line(r, "STATE="), r
-    assert r.code == 1, r
+    assert "stop:ToscaA" in calls and "start:ToscaA" in calls, str(r)
+    assert "ToscaA=Running" in line(r, "STATE="), str(r)
+    assert r.code == 1, str(r)
     [created] = new_backups(env)
     assert created.name.endswith("_FAILED")
     assert env["old"].exists(), "old backups must survive a failed backup"
@@ -124,9 +124,10 @@ def test_stop_failure_restarts_services_already_stopped(ps, env):
 def test_robocopy_failure_marks_backup_failed_and_keeps_old_backups(ps, env):
     """Reported: robocopy exit 8 still printed 'backup complete', wrote manifest.json and pruned old backups."""
     r = run_backup(ps, env, robocopy_exit=8)
-    assert r.code == 1, r
+    assert r.code == 1, str(r)
     [created] = new_backups(env)
     assert created.name.endswith("_FAILED")
+    assert created.joinpath("manifest.json").exists(), str(r)
     manifest = json.loads(created.joinpath("manifest.json").read_text(encoding="utf-8-sig"))
     assert manifest["status"] == "failed"
     assert any("robocopy" in p for p in manifest["problems"])

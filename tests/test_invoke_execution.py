@@ -112,14 +112,14 @@ def incomplete(tmp_path):
 
 def test_complete_passing_result_exits_0(ps, api, tmp_path):
     r = run_exec(ps, api, "-ProjectName P -Events Nightly")
-    assert r.code == 0, r
+    assert r.code == 0, str(r)
     assert files(tmp_path) == ["e1_results.xml"]
 
 
 def test_failed_test_cases_exit_1(ps, api, tmp_path):
     api["api"] = MockApi(results=((200, FAILED_XML),))
     r = run_exec(ps, api, "-ProjectName P -Events Nightly")
-    assert r.code == 1, r
+    assert r.code == 1, str(r)
     assert files(tmp_path) == ["e1_results.xml"]
 
 
@@ -127,7 +127,7 @@ def test_fetch_results_only_with_partial_response_is_not_success(ps, api, tmp_pa
     """Reported: -FetchResultsOnly + HTTP 206 left no result file and still exited 0."""
     api["api"] = MockApi(statuses=("Running",), results=((206, PARTIAL_XML),))
     r = run_exec(ps, api, "-FetchResultsOnly -ExecutionId e1 -ResultWaitSec 0")
-    assert r.code == 4, r
+    assert r.code == 4, str(r)
     assert files(tmp_path) == []  # nothing a CI glob would publish as a test report
     assert incomplete(tmp_path) == ["e1_results.partial.xml"]  # but the partial result is kept
 
@@ -136,7 +136,7 @@ def test_broken_xml_with_http_200_is_not_success(ps, api, tmp_path):
     """Reported: HTTP 200 with malformed XML exited 0."""
     api["api"] = MockApi(results=((200, "<testsuites><testsuite"),))
     r = run_exec(ps, api, "-ProjectName P -Events Nightly -ResultWaitSec 0")
-    assert r.code == 4, r
+    assert r.code == 4, str(r)
     assert files(tmp_path) == []
     assert incomplete(tmp_path) == ["e1_results.invalid.xml"]
 
@@ -145,32 +145,32 @@ def test_broken_xml_with_http_200_is_not_success(ps, api, tmp_path):
 def test_result_without_test_cases_is_not_success(ps, api, tmp_path, body):
     api["api"] = MockApi(results=((200, body),))
     r = run_exec(ps, api, "-ProjectName P -Events Nightly -ResultWaitSec 0")
-    assert r.code == 4, r
+    assert r.code == 4, str(r)
     assert files(tmp_path) == []
 
 
 def test_partial_result_is_retried_until_complete(ps, api, tmp_path):
     api["api"] = MockApi(results=((206, PARTIAL_XML), (206, PARTIAL_XML), (200, PASSED_XML)))
     r = run_exec(ps, api, "-ProjectName P -Events Nightly -ResultWaitSec 30")
-    assert r.code == 0, r
+    assert r.code == 0, str(r)
     assert files(tmp_path) == ["e1_results.xml"]
 
 
 def test_execution_error_status_exits_2(ps, api, tmp_path):
     api["api"] = MockApi(statuses=("Error",), results=((206, PARTIAL_XML),))
     r = run_exec(ps, api, "-ProjectName P -Events Nightly -ResultWaitSec 0")
-    assert r.code == 2, r
+    assert r.code == 2, str(r)
     assert files(tmp_path) == [] and incomplete(tmp_path) == ["e1_results.partial.xml"]
 
 
 def test_enqueue_failure_is_not_reported_as_test_failure(ps, api, tmp_path):
     api["api"] = MockApi(enqueue=(500, {"error": "boom"}))
     r = run_exec(ps, api, "-ProjectName P -Events Nightly")
-    assert r.code == 5, r
+    assert r.code == 5, str(r)
 
 
 def test_timeout_exits_3_and_keeps_partial_result(ps, api, tmp_path):
     api["api"] = MockApi(statuses=("Running",), results=((206, PARTIAL_XML),))
     r = run_exec(ps, api, "-ProjectName P -Events Nightly -TimeoutSec 2")
-    assert r.code == 3, r
+    assert r.code == 3, str(r)
     assert files(tmp_path) == [] and incomplete(tmp_path) == ["e1_results.partial.xml"]

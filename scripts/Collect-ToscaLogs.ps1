@@ -133,6 +133,30 @@ if ($IncludeConfig -and (Test-Path $ServerInstallDir)) {
     Write-Host "설정 파일 $included 개를 마스킹하여 포함했습니다 (제출 전 내용을 한 번 더 검토하세요)."
 }
 
+function Get-InstalledToscaProduct {
+    # 설치 제품 목록(정보용). Get-ItemProperty ...\Uninstall\* 는 값이 깨진 항목이 하나만 있어도
+    # Windows PowerShell 5.1에서 종료 오류를 낼 수 있으므로 키별로 읽고 읽지 못한 키는 건너뜁니다.
+    $roots = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall',
+             'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall'
+    foreach ($root in $roots) {
+        $keys = @()
+        try { if (Test-Path -LiteralPath $root) { $keys = @(Get-ChildItem -LiteralPath $root -ErrorAction SilentlyContinue) } } catch { $keys = @() }
+        foreach ($key in $keys) {
+            try {
+                $name = [string]$key.GetValue('DisplayName')
+                if ($name -match 'Tosca|Tricentis') {
+                    [pscustomobject]@{
+                        DisplayName     = $name
+                        DisplayVersion  = [string]$key.GetValue('DisplayVersion')
+                        InstallDate     = [string]$key.GetValue('InstallDate')
+                        InstallLocation = [string]$key.GetValue('InstallLocation')
+                    }
+                }
+            } catch { Write-Verbose "레지스트리 키를 읽지 못했습니다: $($key.Name)" }
+        }
+    }
+}
+
 # ── 환경 정보 ─────────────────────────────────────────────────────────────────────────
 $info = Join-Path $work 'environment.txt'
 & {
@@ -142,8 +166,7 @@ $info = Join-Path $work 'environment.txt'
     "=== 하드웨어 ==="
     Get-CimInstance Win32_ComputerSystem | Select-Object Manufacturer, Model, NumberOfLogicalProcessors, @{n = 'RAM_GB'; e = { [math]::Round($_.TotalPhysicalMemory / 1GB, 1) } } | Format-List | Out-String
     "=== 설치된 Tosca/Tricentis 제품 ==="
-    Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
-        Where-Object { $_.DisplayName -match 'Tosca|Tricentis' } | Select-Object DisplayName, DisplayVersion, InstallDate, InstallLocation | Format-Table -AutoSize | Out-String -Width 300
+    Get-InstalledToscaProduct | Format-Table -AutoSize | Out-String -Width 300
     "=== .NET 런타임 ==="
     if (Get-Command dotnet -ErrorAction SilentlyContinue) { (& dotnet --list-runtimes 2>$null) -join "`n" } else { 'dotnet CLI 없음' }
     "`n=== Tosca/Tricentis 서비스 ==="

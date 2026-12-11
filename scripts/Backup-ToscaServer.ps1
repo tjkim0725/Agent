@@ -48,6 +48,30 @@ $ErrorActionPreference = 'Stop'
 if (-not $ServerInstallDir) { $ServerInstallDir = Join-Path ([string]${env:ProgramFiles(x86)}) 'TRICENTIS\Tosca Server' }
 if (-not $DataDir) { $DataDir = Join-Path ([string]$env:ProgramData) 'TRICENTIS\ToscaServer' }
 
+function Get-InstalledToscaProduct {
+    # 설치 제품 목록(정보용). Get-ItemProperty ...\Uninstall\* 는 값이 깨진 항목이 하나만 있어도
+    # Windows PowerShell 5.1에서 종료 오류를 낼 수 있으므로 키별로 읽고 읽지 못한 키는 건너뜁니다.
+    $roots = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall',
+             'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall'
+    foreach ($root in $roots) {
+        $keys = @()
+        try { if (Test-Path -LiteralPath $root) { $keys = @(Get-ChildItem -LiteralPath $root -ErrorAction SilentlyContinue) } } catch { $keys = @() }
+        foreach ($key in $keys) {
+            try {
+                $name = [string]$key.GetValue('DisplayName')
+                if ($name -match 'Tosca|Tricentis') {
+                    [pscustomobject]@{
+                        DisplayName     = $name
+                        DisplayVersion  = [string]$key.GetValue('DisplayVersion')
+                        InstallDate     = [string]$key.GetValue('InstallDate')
+                        InstallLocation = [string]$key.GetValue('InstallLocation')
+                    }
+                }
+            } catch { Write-Verbose "레지스트리 키를 읽지 못했습니다: $($key.Name)" }
+        }
+    }
+}
+
 function Get-RelativePath([string]$Root, [string]$FullName) {
     return $FullName.Substring($Root.TrimEnd('\', '/').Length).TrimStart('\', '/')
 }
@@ -184,8 +208,9 @@ try {
     $files = @(Get-ChildItem -Path $target -Recurse -File | ForEach-Object {
             [pscustomobject]@{ path = (Get-RelativePath $target $_.FullName); size = $_.Length; sha256 = (Get-FileHash $_.FullName -Algorithm SHA256).Hash }
         })
-    $products = @(Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
-        Where-Object { $_.DisplayName -match 'Tosca|Tricentis' } | ForEach-Object { "$($_.DisplayName) $($_.DisplayVersion)" })
+    $products = @()
+    try { $products = @(Get-InstalledToscaProduct | ForEach-Object { "$($_.DisplayName) $($_.DisplayVersion)".Trim() }) }
+    catch { Write-Warning "설치 제품 목록을 읽지 못했습니다(백업에는 영향 없음): $($_.Exception.Message)" }
     [pscustomobject]@{
         status = $status; problems = @($problems)
         computer = $env:COMPUTERNAME; created = (Get-Date).ToString('s'); serverInstallDir = $ServerInstallDir
