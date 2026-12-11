@@ -134,32 +134,72 @@ class ExecutionApiClient:
         return {"execution_id": execution_id, "status": st, "finished": finished, "response": data}
 
     def results(self, execution_id: str, partial: bool = False) -> dict:
+        """Fetch results and judge them the same way as scripts/Invoke-ToscaExecution.ps1.
+
+        complete: HTTP 200 (206 means the result is still partial)
+        valid:    parses as JUnit XML with at least one testcase
+        passed:   complete and valid and no failed testcase — the only state that counts as success
+        """
         q = "?partial=true" if partial else ""
         code, text = self._request("GET", f"/automationobjectservice/api/execution/{urllib.parse.quote(execution_id)}/results{q}")
         summary = summarize_junit(text)
-        return {"execution_id": execution_id, "http_status": code, "summary": summary, "content": text}
+        complete = code == 200
+        valid = summary is not None
+        passed = complete and valid and summary["failed"] == 0
+        if not complete:
+            verdict = f"미완료: HTTP {code} 부분 결과입니다. 성공으로 판정하지 말고 나중에 다시 조회하세요."
+        elif not valid:
+            verdict = "결과 수집 실패: JUnit XML로 검증되지 않았거나 testcase가 없습니다."
+        elif passed:
+            verdict = f"성공: testcase {summary['tests']}개 모두 통과"
+        else:
+            verdict = f"실패: testcase {summary['tests']}개 중 {summary['failed']}개 실패/오류"
+        return {
+            "execution_id": execution_id,
+            "http_status": code,
+            "complete": complete,
+            "valid": valid,
+            "passed": passed,
+            "verdict": verdict,
+            "summary": summary,
+            "content": text,
+        }
 
 
 def summarize_junit(xml_text: str) -> dict | None:
-    """Best-effort pass/fail summary for JUnit-style XML results."""
+    """Pass/fail summary for JUnit XML; None unless it is JUnit with at least one testcase."""
     try:
         import xml.etree.ElementTree as ET
 
         root = ET.fromstring(xml_text)
     except Exception:
         return None
-    suites = [root] if root.tag == "testsuite" else root.iter("testsuite")
-    tests = failures = errors = skipped = 0
-    failed_cases: list[str] = []
-    for s in suites:
-        tests += int(s.get("tests", 0) or 0)
-        failures += int(s.get("failures", 0) or 0)
-        errors += int(s.get("errors", 0) or 0)
-        skipped += int(s.get("skipped", 0) or 0)
-        for case in s.iter("testcase"):
-            if case.find("failure") is not None or case.find("error") is not None:
-                failed_cases.append(case.get("name", "?"))
-    return {"tests": tests, "failures": failures, "errors": errors, "skipped": skipped, "failed_cases": failed_cases[:50]}
+    if root.tag not in ("testsuites", "testsuite"):
+        return None
+    cases = list(root.iter("testcase"))
+    if not cases:
+        return None
+    suites = [root] if root.tag == "testsuite" else list(root.iter("testsuite"))
+
+    def attr(name: str) -> int:
+        total = 0
+        for s in suites:
+            try:
+                total += int(s.get(name, 0) or 0)
+            except ValueError:
+                pass
+        return total
+
+    failed_cases = [c.get("name", "?") for c in cases if c.find("failure") is not None or c.find("error") is not None]
+    failed = max(len(failed_cases), attr("failures") + attr("errors"))
+    return {
+        "tests": len(cases),
+        "failed": failed,
+        "failures": attr("failures"),
+        "errors": attr("errors"),
+        "skipped": attr("skipped"),
+        "failed_cases": failed_cases[:50],
+    }
 
 
 # ── reachability / TLS check ───────────────────────────────────────────────────────────────

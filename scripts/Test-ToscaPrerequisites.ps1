@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Tosca 설치 전 사전 요구사항을 점검합니다 (Commander / Tosca Server / License Server / DEX Agent).
 

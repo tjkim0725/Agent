@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     VS Code / Claude Desktop / Claude Code / Cursor / Codex 에 Tosca MCP 서버 구성을 추가합니다.
 

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Tosca Server HTTPS용 인증서를 준비합니다: (1) 사내 CA 제출용 CSR 생성 또는 (2) 테스트용 자체 서명 인증서 생성.
 

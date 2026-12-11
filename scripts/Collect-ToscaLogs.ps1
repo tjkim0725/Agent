@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Tosca 지원 티켓/장애 분석용 로그와 환경 정보를 ZIP으로 수집합니다. 설정 파일의 비밀값은 마스킹합니다.
 
@@ -6,7 +6,10 @@
     수집 항목:
       - %ProgramData%\TRICENTIS 아래 최근 N일 로그
       - %AppData%\TRICENTIS 아래 최근 N일 로그(현재 사용자, 클라이언트 머신)
-      - (선택) Tosca Server 서비스 appsettings*.json — password/secret/token/key/connectionString 값 마스킹
+      - (선택) Tosca Server 서비스 appsettings*.json — JSON을 파싱해 마스킹:
+          ConnectionStrings 아래의 모든 값, 이름에 password/pwd/secret/token/key/credential/connectionstring이 들어간 키의 값(하위 객체 전체),
+          "Password=..."/"Pwd=..."가 들어간 문자열 값. 파싱할 수 없는 설정 파일은 포함하지 않고 _excluded.txt에 이름만 남깁니다.
+      - 수집한 다른 .json 파일도 같은 방식으로 마스킹하고, 로그 본문의 "Password=..." 형태는 최선 노력으로 가립니다.
       - 시스템 정보, 설치된 Tosca 제품/버전, Tosca 관련 서비스 상태, 리슨 포트
       - Application/System 이벤트 로그 중 Tosca/Tricentis/.NET/ASP.NET 관련 오류
 
@@ -18,51 +21,116 @@
 [CmdletBinding()]
 param(
     [int]$Days = 3,
-    [string]$OutputDir = (Join-Path $env:USERPROFILE 'Desktop'),
+    [string]$OutputDir,
     [switch]$IncludeConfig,
-    [string]$ServerInstallDir = (Join-Path ${env:ProgramFiles(x86)} 'TRICENTIS\Tosca Server'),
+    [string]$ServerInstallDir,
     [long]$MaxFileMB = 100
 )
 
 $ErrorActionPreference = 'Continue'
+if (-not $OutputDir) { $OutputDir = Join-Path ([string]$env:USERPROFILE) 'Desktop' }
+if (-not $ServerInstallDir) { $ServerInstallDir = Join-Path ([string]${env:ProgramFiles(x86)}) 'TRICENTIS\Tosca Server' }
 $stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
 $work = Join-Path $env:TEMP "ToscaLogs_$($env:COMPUTERNAME)_$stamp"
 New-Item -ItemType Directory -Path $work -Force | Out-Null
 $since = (Get-Date).AddDays(-$Days)
 
+$script:MaskText = '***MASKED***'
+$script:SecretKeyPattern = '(?i)(password|passwd|pwd|secret|token|apikey|api_key|key|credential|connectionstring)'
+$script:InlineSecretPattern = '(?i)(password|pwd)\s*='
+
+# JSON 값 마스킹: 비밀 키 아래(하위 객체·배열 포함)는 전부, 그 밖에는 "Password=" 가 들어간 문자열만 가립니다.
+function Protect-ConfigValue($Value, [bool]$MaskAll) {
+    if ($null -eq $Value) { return $null }
+    if ($Value -is [string]) {
+        if ($MaskAll -or $Value -match $script:InlineSecretPattern) { return $script:MaskText }
+        return $Value
+    }
+    if ($Value -is [System.Management.Automation.PSCustomObject]) {
+        foreach ($p in @($Value.PSObject.Properties)) {
+            $childMask = $MaskAll -or ($p.Name -match $script:SecretKeyPattern)
+            $p.Value = Protect-ConfigValue $p.Value $childMask
+        }
+        return $Value
+    }
+    if ($Value -is [System.Collections.IList]) {
+        $items = New-Object System.Collections.ArrayList
+        foreach ($item in $Value) { [void]$items.Add((Protect-ConfigValue $item $MaskAll)) }
+        return , $items.ToArray()
+    }
+    if ($MaskAll) { return $script:MaskText }
+    return $Value
+}
+
+# 파싱에 성공하면 마스킹한 JSON 텍스트를, 실패하면 $null을 반환합니다.
+function Get-MaskedJson([string]$Path) {
+    try {
+        $obj = [IO.File]::ReadAllText($Path) | ConvertFrom-Json
+    } catch {
+        return $null
+    }
+    $masked = Protect-ConfigValue $obj $false
+    return (ConvertTo-Json -InputObject $masked -Depth 100)
+}
+
+# 로그 본문의 "Password=값" / "Pwd=값" 을 가립니다 (최선 노력).
+function Protect-LogText([string]$Text) {
+    return [regex]::Replace($Text, '(?i)((?:password|pwd)\s*=\s*)[^;"''\s]+', ('$1' + $script:MaskText))
+}
+
 function Copy-RecentFiles([string]$Root, [string]$DestName) {
-    if (-not (Test-Path $Root)) { return 0 }
+    if (-not $Root -or -not (Test-Path $Root)) { return 0 }
     $n = 0
     Get-ChildItem -Path $Root -Recurse -File -ErrorAction SilentlyContinue |
         Where-Object { $_.LastWriteTime -ge $since -and $_.Extension -in '.log', '.txt', '.xml', '.json' -and $_.Length -lt ($MaxFileMB * 1MB) -and $_.Name -notmatch 'appsettings' } |
         ForEach-Object {
-            $rel = $_.FullName.Substring($Root.Length).TrimStart('\')
+            $rel = $_.FullName.Substring($Root.TrimEnd('\', '/').Length).TrimStart('\', '/')
             $dest = Join-Path (Join-Path $work $DestName) $rel
             New-Item -ItemType Directory -Path (Split-Path $dest) -Force | Out-Null
-            Copy-Item -LiteralPath $_.FullName -Destination $dest -ErrorAction SilentlyContinue
-            $n++
+            try {
+                $text = $null
+                if ($_.Extension -eq '.json') { $text = Get-MaskedJson $_.FullName }
+                if ($null -eq $text) { $text = Protect-LogText ([IO.File]::ReadAllText($_.FullName)) }
+                [IO.File]::WriteAllText($dest, $text, (New-Object Text.UTF8Encoding($false)))
+                $n++
+            } catch {
+                Write-Warning "복사 실패: $($_.Exception.Message)"
+            }
         }
     return $n
 }
 
 Write-Host "수집 기간: 최근 $Days 일 ($($since.ToString('yyyy-MM-dd HH:mm')) 이후)"
-$c1 = Copy-RecentFiles (Join-Path $env:ProgramData 'TRICENTIS') 'ProgramData_TRICENTIS'
-$c2 = Copy-RecentFiles (Join-Path $env:APPDATA 'TRICENTIS') 'AppData_TRICENTIS'
-$c3 = Copy-RecentFiles (Join-Path $env:LOCALAPPDATA 'TRICENTIS') 'LocalAppData_TRICENTIS'
+$c1 = 0; $c2 = 0; $c3 = 0
+if ($env:ProgramData) { $c1 = Copy-RecentFiles (Join-Path $env:ProgramData 'TRICENTIS') 'ProgramData_TRICENTIS' }
+if ($env:APPDATA) { $c2 = Copy-RecentFiles (Join-Path $env:APPDATA 'TRICENTIS') 'AppData_TRICENTIS' }
+if ($env:LOCALAPPDATA) { $c3 = Copy-RecentFiles (Join-Path $env:LOCALAPPDATA 'TRICENTIS') 'LocalAppData_TRICENTIS' }
 Write-Host "로그 파일: ProgramData $c1, AppData $c2, LocalAppData $c3"
 
 # ── 설정 파일 (마스킹) ────────────────────────────────────────────────────────────────
 if ($IncludeConfig -and (Test-Path $ServerInstallDir)) {
     $cfgDir = Join-Path $work 'config_masked'
     New-Item -ItemType Directory -Path $cfgDir -Force | Out-Null
-    $secretPattern = '(?i)("[^"]*(password|pwd|secret|token|apikey|api_key|clientsecret|connectionstring|privatekey|key)[^"]*"\s*:\s*)"[^"]*"'
+    $excluded = New-Object System.Collections.Generic.List[string]
+    $included = 0
     Get-ChildItem -Path $ServerInstallDir -Recurse -Filter 'appsettings*.json' -ErrorAction SilentlyContinue | ForEach-Object {
-        $rel = $_.FullName.Substring($ServerInstallDir.Length).TrimStart('\') -replace '\\', '__'
-        $content = Get-Content -LiteralPath $_.FullName -Raw
-        $masked = [regex]::Replace($content, $secretPattern, '$1"***MASKED***"')
-        Set-Content -Path (Join-Path $cfgDir $rel) -Value $masked -Encoding UTF8
+        $rel = $_.FullName.Substring($ServerInstallDir.TrimEnd('\', '/').Length).TrimStart('\', '/')
+        $masked = Get-MaskedJson $_.FullName
+        if ($null -eq $masked) {
+            # 파싱할 수 없으면 무엇이 들어 있는지 알 수 없으므로 포함하지 않습니다 (주석·후행 쉼표가 있는 파일 등).
+            $excluded.Add($rel)
+            return
+        }
+        $flat = $rel -replace '[\\/]', '__'
+        [IO.File]::WriteAllText((Join-Path $cfgDir $flat), $masked, (New-Object Text.UTF8Encoding($false)))
+        $included++
     }
-    Write-Host '설정 파일을 마스킹하여 포함했습니다 (제출 전 내용을 한 번 더 검토하세요).'
+    if ($excluded.Count -gt 0) {
+        $note = @('JSON으로 파싱하지 못해 포함하지 않은 설정 파일 (비밀값 노출 방지):') + @($excluded)
+        [IO.File]::WriteAllText((Join-Path $cfgDir '_excluded.txt'), ($note -join "`r`n"), (New-Object Text.UTF8Encoding($false)))
+        Write-Warning "설정 파일 $($excluded.Count)개는 파싱할 수 없어 제외했습니다 (config_masked\_excluded.txt)."
+    }
+    Write-Host "설정 파일 $included 개를 마스킹하여 포함했습니다 (제출 전 내용을 한 번 더 검토하세요)."
 }
 
 # ── 환경 정보 ─────────────────────────────────────────────────────────────────────────
@@ -110,4 +178,4 @@ $zip = Join-Path $OutputDir "ToscaLogs_$($env:COMPUTERNAME)_$stamp.zip"
 Compress-Archive -Path (Join-Path $work '*') -DestinationPath $zip -Force
 Remove-Item -Path $work -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host "완료: $zip"
-Write-Host '제출 전: 고객 데이터/개인정보 포함 여부를 확인하세요. 비밀값은 자동 마스킹되지만 로그 본문은 마스킹되지 않습니다.'
+Write-Host '제출 전: 고객 데이터/개인정보 포함 여부를 확인하세요. 설정과 JSON은 구조적으로 마스킹하지만, 로그 본문은 "Password=" 형태만 최선 노력으로 가립니다.'

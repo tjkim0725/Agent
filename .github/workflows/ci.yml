@@ -1,0 +1,60 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  mcp-server:
+    name: MCP server + script tests (Linux, PowerShell 7)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: pip install -e "./mcp-server[test]"
+      - name: Tests
+        env:
+          TOSCA_TEST_PWSH: pwsh
+        run: python -m pytest -q mcp-server/tests tests
+
+  windows-powershell:
+    name: Scripts on Windows (${{ matrix.shell }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # powershell = Windows PowerShell 5.1 (the default on Windows Server), pwsh = PowerShell 7
+        shell: [powershell, pwsh]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: pip install -e "./mcp-server[test]"
+
+      - name: Parse as Korean/Japanese/Chinese/Western Windows would (code pages 949, 932, 936, 1252)
+        shell: pwsh
+        run: |
+          & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File tests/ps/Test-AnsiCodePageParse.ps1 -Path scripts,tests/ps -CodePage 949,932,936,1252
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Script behaviour tests
+        env:
+          TOSCA_TEST_PWSH: ${{ matrix.shell }}
+        run: python -m pytest -q tests
+
+      - name: PSScriptAnalyzer (Windows PowerShell 5.1 / PowerShell 7 compatibility)
+        if: matrix.shell == 'pwsh'
+        shell: pwsh
+        run: |
+          Install-Module PSScriptAnalyzer -RequiredVersion 1.24.0 -Force -Scope CurrentUser
+          $findings = Invoke-ScriptAnalyzer -Path scripts -Recurse -Settings tests/PSScriptAnalyzerSettings.psd1
+          $findings | Format-Table ScriptName, Line, RuleName, Message -AutoSize -Wrap | Out-String -Width 300 | Write-Host
+          if ($findings) { Write-Error "PSScriptAnalyzer: $(@($findings).Count) finding(s)"; exit 1 }

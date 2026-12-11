@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Tosca 라이선스 환경을 점검하고(선택) On-premise License Server에 연결합니다.
 

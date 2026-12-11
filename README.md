@@ -115,11 +115,17 @@ Windows PowerShell 5.1/7, 관리자 권한. 변경 스크립트는 `-WhatIf`/`-C
 - 사내 표준(서버 목록, 인증서 발급 절차, 변경 승인)을 `knowledge/16-company.md` 같은 문서로 추가하면 MCP 검색·Custom GPT·Projects 모두에서 함께 참조합니다.
 - 작성 규칙: [`knowledge/README.md`](knowledge/README.md) (근거 등급, 장애 항목 `### [ID] 제목` 형식)
 - 새 Tosca 버전이 나오면 `02-versions.md`, `03/04` 설치 문서, `14-troubleshooting.md`를 갱신하십시오.
-- MCP 서버 테스트: `cd mcp-server && pip install -e ".[test]" && pytest -q`
+- 테스트: `pip install -e "./mcp-server[test]" && python -m pytest -q mcp-server/tests tests`
+  (MCP 서버 단위 테스트 + 모의 Execution API·서비스·robocopy를 쓰는 PowerShell 스크립트 동작 테스트)
+- CI: `.github/workflows/ci.yml` — Windows PowerShell 5.1과 PowerShell 7 양쪽에서 코드 페이지(949/932/936/1252) 구문 검사와 스크립트 테스트, PSScriptAnalyzer 호환성 검사
+- PowerShell 파일은 **UTF-8 BOM**으로 저장합니다. 편집기가 BOM을 지우면 한국어 Windows PowerShell 5.1에서 실행 전에 구문 오류가 납니다.
 
 ## 한계와 주의
 
 - 이 에이전트는 Tricentis 공식 제품이 아니며, 지식은 공식 문서·공식 GitHub(Tricentis/mcp-skills, Tricentis/ToscaExecutionClient)·릴리스 노트를 바탕으로 정리했습니다(출처: [`knowledge/15-sources.md`](knowledge/15-sources.md)).
   ⚠️ 표시 항목은 설치 버전·패치에서 반드시 확인하십시오.
 - 라이선스 발급·이전, 제품 결함, 보안 취약점은 Tricentis Support Hub 지원이 필요합니다. 에이전트는 이를 안내하고 첨부할 로그 수집을 돕습니다.
-- PowerShell 스크립트는 실제 Tosca 설치본 없이 문법·로직(모의 서버 대상) 검증만 했습니다. 운영 적용 전 테스트 서버에서 `-WhatIf`로 먼저 실행하십시오.
+- PowerShell 스크립트는 실제 Tosca 설치본 없이 검증했습니다(구문·호환성 검사, 모의 Execution API·서비스·robocopy 대상 동작 테스트).
+  실제 Tosca Server·DEX·License Server와의 연동은 미검증이므로 운영 적용 전 테스트 서버에서 `-WhatIf`로 먼저 실행하십시오.
+- CI 게이트에는 `Invoke-ToscaExecution.ps1`의 종료 코드(0 성공, 1 테스트 실패, 2~5 실행·수집 실패)를 쓰고, 공식 Execution Client를 쓸 때는 결과 검증 단계를 추가하십시오
+  (공식 클라이언트는 결과가 일부만 와도 0으로 끝날 수 있음 — [`knowledge/10-dex-ci-cd.md`](knowledge/10-dex-ci-cd.md)).

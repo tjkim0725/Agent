@@ -28,7 +28,7 @@
 | 설치 로그 | `%TEMP%`의 MSI 로그 (무인 설치 시 `/l*v <파일>` 지정 권장) | ⚠️ |
 
 - ✅ ProgramData에 없으면 Tosca Server가 설치된 드라이브의 `\ProgramData\Tricentis\` 폴더 확인
-- 지원 티켓용 일괄 수집: `scripts/Collect-ToscaLogs.ps1 -Days 3` → ZIP 생성(비밀정보 마스킹 옵션 포함)
+- 지원 티켓용 일괄 수집: `scripts/Collect-ToscaLogs.ps1 -Days 3` → ZIP 생성. `-IncludeConfig`를 주면 `appsettings*.json`을 JSON으로 파싱해 `ConnectionStrings`·password·secret·token 등 비밀 항목을 하위까지 마스킹하고, 파싱되지 않는 설정 파일은 제외합니다. ⚠️ 외부 전송 전 ZIP 내용을 한 번 검토
 
 ## 백업 / 복구
 
@@ -42,6 +42,17 @@
 | HTTPS 인증서 (PFX, 개인 키 포함) | 내보내기 후 금고/키 관리 시스템 보관 | 발급·갱신 시 |
 | License Server 머신 | VM 스냅샷/백업 | 변경 시 |
 | Single-user 워크스페이스 | TCShell `Backup Project` 작업(`.tcb`) 또는 폴더 백업 | 사용자 정책 |
+
+### Tosca Server 파일 백업 스크립트
+```powershell
+# 변경 창에서: 서비스 중지 → 설정·UserStore·DATADIR·인증서 백업 → 서비스 재시작·상태 확인
+.\scripts\Backup-ToscaServer.ps1 -Destination D:\ToscaBackup -StopServices -IncludeDataDir `
+  -CertificateThumbprint <TP> -PfxPassword (Read-Host -AsSecureString 'PFX 보호 비밀번호')
+if ($LASTEXITCODE -ne 0) { Write-Warning '백업 실패 — ToscaServer_<시각>_FAILED\manifest.json 의 problems 확인' }
+```
+- 종료 코드 0=완료, 1=실패. 실패 시 폴더가 `ToscaServer_<시각>_FAILED`가 되고 `manifest.json`에 `status`/`problems`가 남으며, **이전 백업은 지우지 않습니다**(보존 기간 정리는 성공 시에만).
+- `-StopServices` 중 하나라도 중지에 실패하면 그때까지 중지한 서비스를 즉시 다시 시작하고 Running 여부를 확인합니다. 재시작 실패도 백업 실패로 보고됩니다.
+- 작업 스케줄러(비대화형)에서는 PFX 비밀번호 입력을 기다리지 않고 실패하므로 `-PfxPassword`를 비밀 금고·자격 증명 관리자에서 읽어 넘기거나 인증서 백업을 별도 작업으로 분리합니다.
 
 ### SQL Server 백업 예시 (DBA 협의)
 ```sql

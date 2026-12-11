@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Tosca Server를 무인 설치합니다 (HTTP 또는 HTTPS).
 
@@ -79,7 +79,10 @@ $argList.Add('/qn')
 $argumentString = $argList -join ' '
 
 # 포트 사전 확인
-$busy = Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue
+$busy = $null
+if (Get-Command Get-NetTCPConnection -ErrorAction SilentlyContinue) {
+    $busy = Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue
+}
 if ($busy) {
     $names = ($busy | ForEach-Object { (Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).ProcessName } | Sort-Object -Unique) -join ', '
     Write-Warning "포트 $Port 를 이미 사용 중: $names — 충돌 시 Gateway가 시작되지 않습니다."

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Tosca Server(Gateway) HTTPS 인증서가 공식 요구사항을 만족하는지 검증합니다.
 

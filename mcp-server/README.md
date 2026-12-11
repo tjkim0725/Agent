@@ -22,6 +22,9 @@ VS Code(GitHub Copilot), Claude Desktop, Claude Code, Cursor, OpenAI Codex, Chat
 | `execution_enqueue(project_name, events, ...)` | Execution API로 TestEvent 실행 등록 | **테스트 실행 시작** |
 | `execution_status(execution_id)` / `execution_results(execution_id)` | 상태·결과 조회 | 네트워크 조회 |
 
+`execution_results`의 판정 필드: `complete`(HTTP 200 전체 결과인지 — 206은 false), `valid`(JUnit XML로 검증됐고 testcase 1개 이상),
+`passed`(**complete·valid이고 실패/오류 testcase가 없을 때만 true**), `verdict`(한국어 요약). `complete=false` 또는 `valid=false`는 성공으로 보고하지 않습니다.
+
 프롬프트 `tosca_expert`, 리소스 `tosca://agent`(시스템 프롬프트 AGENT.md), `tosca://knowledge/index`(목차)도 제공합니다.
 
 ## 설치
@@ -112,7 +115,10 @@ args = []
 
 ```bash
 pip install -e ".[test]"
-pytest -q
+pytest -q                      # MCP 서버 단위 테스트
+
+# 저장소 루트에서: PowerShell 스크립트 동작 테스트까지 (pwsh 또는 powershell 필요, 없으면 해당 테스트는 건너뜀)
+cd .. && python -m pytest -q mcp-server/tests tests
 ```
 
 ## 지식 추가

@@ -29,17 +29,46 @@ COMMANDER_MCP_DEFAULT_PORT = 46248
 CLOUD_MCP_CALLBACK_PORT = 56874
 
 
+# Installer file names confirmed in official documentation. Other versions get a placeholder
+# instead of a guessed name (non-LTS releases, for example, do not carry "LTS" in the name).
+KNOWN_INSTALLERS = {
+    ("commander", "2026.1"): "Tricentis Tosca 2026.1.0 LTS.exe",
+    ("server", "2025.1"): "Tricentis Tosca Server 2025.1.0.exe",
+    ("server", "2024.1"): "Tricentis Tosca Server 2024.1.0.exe",
+}
+
+
 def normalize_version(version: str) -> str:
+    """'25.1' -> '2025.1' (GitHub/short labels), '2026.1 LTS' -> '2026.1', '16.0' -> '16.0' (classic versions stay)."""
     v = version.strip().lower().replace("lts", "").strip()
-    m = re.match(r"^(\d{2})\.(\d)", v)
-    if m and not v.startswith("20"):
-        return f"20{m.group(1)}.{m.group(2)}"
-    m = re.match(r"^(\d{4}\.\d)", v)
-    return m.group(1) if m else version.strip()
+    m = re.match(r"^(\d{4})\.(\d+)", v)
+    if m:
+        return f"{m.group(1)}.{m.group(2)}"
+    m = re.match(r"^(\d{1,2})\.(\d+)", v)
+    if m:
+        major = int(m.group(1))
+        if major >= 23:  # year-based releases written as 23.x .. 2x.x
+            return f"20{major}.{m.group(2)}"
+        return f"{major}.{m.group(2)}"  # classic 13.x .. 16.x
+    return version.strip()
+
+
+def _is_classic(ver: str) -> bool:
+    return bool(re.match(r"^\d{1,2}\.\d+$", ver))
+
+
+def _version_tuple(ver: str) -> tuple[int, int]:
+    m = re.match(r"^(\d+)\.(\d+)", ver)
+    return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
 
 
 def _q(value: str) -> str:
     return f'"{value}"'
+
+
+def _psq(value: object) -> str:
+    """Single-quoted PowerShell literal (safe for <, >, spaces and quotes)."""
+    return "'" + str(value).replace("'", "''") + "'"
 
 
 # ── install commands ───────────────────────────────────────────────────────────────────────
@@ -58,6 +87,11 @@ def build_install_command(
     data_dir: str | None = None,
     installer_file: str | None = None,
 ) -> dict:
+    """Unattended install command for Commander or Tosca Server.
+
+    `cmd` (direct installer call) and `wrapper_script` (scripts/Install-Tosca*.ps1) always describe the same
+    installation: every option that changes the installer arguments is passed to both.
+    """
     product = product.strip().lower()
     ver = normalize_version(version)
     warnings: list[str] = []
@@ -68,15 +102,19 @@ def build_install_command(
     if ver in DOTNET_BY_VERSION:
         notes.append(f"{ver} 사전 요구 .NET: {DOTNET_BY_VERSION[ver]} — 재부팅 통제가 필요하면 미리 설치")
     args: list[str] = ["/s"]
+    wrapper_args: list[str] = []
 
     if product in {"commander", "client", "tosca"}:
-        installer = installer_file or f"Tricentis Tosca {ver}.0 LTS.exe"
+        kind = "commander"
         if install_dir:
             args.append(f"INSTALLDIR={_q(install_dir)}")
+            wrapper_args.append(f"-InstallDir {_psq(install_dir)}")
         if projects_dir:
             args.append(f"TOSCA_PROJECTS={_q(projects_dir)}")
+            wrapper_args.append(f"-ProjectsDir {_psq(projects_dir)}")
         if diagnostics is not None:
             args.append(f"DIAGNOSTICS={1 if diagnostics else 0}")
+            wrapper_args.append(f"-Diagnostics {1 if diagnostics else 0}")
         if features is not None:
             unknown = [f for f in features if f not in COMMANDER_FEATURES]
             if unknown:
@@ -84,60 +122,79 @@ def build_install_command(
                     f"알 수 없는 기능 이름 {unknown} — 2026.1 기준 이름: {', '.join(COMMANDER_FEATURES)}"
                 )
             args.append("ADDLOCAL=" + ",".join(features))
-            if not features:
-                notes.append("ADDLOCAL= 뒤가 비어 있으면 선택 기능을 하나도 설치하지 않습니다.")
+            if features:
+                wrapper_args.append("-Features " + ",".join(_psq(f) for f in features))
+            else:
+                wrapper_args.append("-NoOptionalFeatures")
+                notes.append("ADDLOCAL= 뒤가 비어 있으면 선택 기능을 하나도 설치하지 않습니다 (래퍼: -NoOptionalFeatures).")
         else:
             notes.append("ADDLOCAL을 생략했으므로 모든 기능이 설치됩니다.")
         if ver == "2026.1":
             notes.append("MCP(AI 연동)를 쓰려면 2026.1 Patch 1 이상, Patch 2 이상 권장(애드인 기본 활성화).")
-        wrapper = (
-            f".\\scripts\\Install-ToscaCommander.ps1 -Installer '.\\{installer}'"
-            + (f" -Features {','.join(features)}" if features else "")
-            + (f" -InstallDir '{install_dir}'" if install_dir else "")
-            + (f" -ProjectsDir '{projects_dir}'" if projects_dir else "")
-        )
+        script = "Install-ToscaCommander.ps1"
     elif product in {"server", "toscaserver", "tosca server"}:
-        installer = installer_file or f"Tricentis Tosca Server {ver}.0.exe"
+        kind = "server"
+        if _is_classic(ver) and _version_tuple(ver) < (14, 2):
+            warnings.append(
+                f"Tosca Server {ver}은 IIS 기반입니다(14.1 이하). THUMBPRINT/LANDINGPAGE_PORT 같은 Gateway 인자가 없고 "
+                "HTTPS는 IIS 바인딩으로 구성합니다 — knowledge/05-server-http-https.md 참고."
+            )
         protocol = protocol.lower()
         if protocol == "https":
             port = port or 443
-            if not thumbprint:
+            if thumbprint:
+                clean = re.sub(r"[^0-9A-Fa-f]", "", thumbprint).upper()
+                if clean != thumbprint:
+                    warnings.append(f"Thumbprint의 공백/숨은 문자를 제거했습니다: {clean}")
+            else:
                 warnings.append("HTTPS 설치에는 인증서 Thumbprint가 필수입니다 (설치 중 입력해야 진행 가능).")
-                thumbprint = "<THUMBPRINT>"
-            clean = re.sub(r"[^0-9A-Fa-f]", "", thumbprint).upper() if thumbprint != "<THUMBPRINT>" else thumbprint
-            if clean != thumbprint:
-                warnings.append(f"Thumbprint의 공백/숨은 문자를 제거했습니다: {clean}")
-            args.append(f"THUMBPRINT={_q(clean)}")
-            args.append(f"HOSTNAME={_q(host_name or '<FQDN>')}")
-            args.append(f"STORENAME={_q(store_name)}")
+                clean = "<THUMBPRINT>"
+            host = host_name or "<FQDN>"
+            args += [f"THUMBPRINT={_q(clean)}", f"HOSTNAME={_q(host)}", f"STORENAME={_q(store_name)}"]
+            wrapper_args += [f"-Thumbprint {_psq(clean)}", f"-HostName {_psq(host)}", f"-StoreName {_psq(store_name)}"]
             notes.append("인증서 요구사항: SAN에 호스트 이름, EKU Server Authentication, 개인 키, Local Machine 저장소(16.0: exportable).")
-            notes.append("설치 전 검증: scripts/Test-ToscaServerCertificate.ps1 -Thumbprint <TP> -HostName <FQDN>")
+            notes.append("설치 전 검증: scripts/Test-ToscaServerCertificate.ps1 -Thumbprint <TP> -HostName <FQDN> (래퍼가 자동 실행)")
         else:
+            protocol = "http"
             port = port or 80
             args.append("USE_HTTPS=0")
             warnings.append("HTTP는 토큰이 평문으로 전송됩니다. PoC/격리망에만 사용하세요.")
         args.append(f"LANDINGPAGE_PORT={port}")
+        wrapper_args[:0] = [f"-Protocol {protocol.capitalize()}", f"-Port {port}"]
         if data_dir:
             args.append(f"DATADIR={_q(data_dir)}")
+            wrapper_args.append(f"-DataDir {_psq(data_dir)}")
         if install_dir:
             args.append(f"INSTALLDIR={_q(install_dir)}")
+            wrapper_args.append(f"-InstallDir {_psq(install_dir)}")
         if diagnostics is not None:
             args.append(f"DIAGNOSTICS={1 if diagnostics else 0}")
+            wrapper_args.append(f"-Diagnostics {1 if diagnostics else 0}")
         notes.append("Tosca Server 버전은 Commander 버전과 같아야 합니다. Administration Console/REST API를 쓰려면 같은 서버에 Tosca를 먼저 설치.")
-        wrapper = (
-            f".\\scripts\\Install-ToscaServer.ps1 -Installer '.\\{installer}' -Protocol {protocol.capitalize()} -Port {port}"
-            + (f" -Thumbprint {thumbprint} -HostName {host_name or '<FQDN>'}" if protocol == "https" else "")
-        )
+        script = "Install-ToscaServer.ps1"
     else:
         raise ValueError("product 는 'commander' 또는 'server' 입니다.")
+
+    if installer_file:
+        installer = installer_file
+    elif (kind, ver) in KNOWN_INSTALLERS:
+        installer = KNOWN_INSTALLERS[(kind, ver)]
+    else:
+        label = "Tosca Server" if kind == "server" else "Tosca"
+        installer = f"<{label} {ver} 설치 파일>.exe"
+        warnings.append(
+            f"{ver} 설치 파일 이름은 확인된 값이 없어 자리표시자를 넣었습니다. 다운로드한 실제 파일 이름으로 바꾸거나 "
+            "installer_file 인자로 지정하세요 (LTS 여부·패치 번호에 따라 이름이 다릅니다)."
+        )
 
     args.append("/qn")
     arg_str = " ".join(args)
     cmd = f"{_q(installer)} {arg_str}"
     ps = (
-        f"$p = Start-Process -FilePath '.\\{installer}' -ArgumentList '{arg_str}' -Wait -PassThru\n"
+        f"$p = Start-Process -FilePath {_psq('.\\' + installer)} -ArgumentList {_psq(arg_str)} -Wait -PassThru\n"
         "$p.ExitCode   # 0 성공, 3010 재부팅 필요, 1603 치명적 오류(로그 확인), 1618 다른 설치 진행 중"
     )
+    wrapper = " ".join([f".\\scripts\\{script} -Installer {_psq('.\\' + installer)}", *wrapper_args])
     return {
         "product": product,
         "version": ver,

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Tosca Server 상태를 점검합니다 (서비스, Gateway 응답, 인증서 만료, 디스크, 로그 오류, License Server).
 

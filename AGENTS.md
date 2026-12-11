@@ -24,8 +24,12 @@
 | 작업 | 명령 |
 |------|------|
 | MCP 서버 테스트 | `cd mcp-server && pip install -e ".[test]" && pytest -q` |
+| 전체 테스트 (스크립트 포함) | `pip install -e "./mcp-server[test]" && python -m pytest -q mcp-server/tests tests` (`TOSCA_TEST_PWSH`로 PowerShell 지정 가능) |
+| 코드 페이지 구문 검사 | `pwsh -File tests/ps/Test-AnsiCodePageParse.ps1 -Path scripts,tests/ps -CodePage 949,932,936,1252` |
 | MCP 서버 실행(stdio) | `tosca-expert-mcp` 또는 `uvx --from ./mcp-server tosca-expert-mcp` |
 | PowerShell 문법 검사 | `pwsh -NoProfile -Command "[System.Management.Automation.Language.Parser]::ParseFile(...)"` |
 
-- PowerShell 스크립트는 Windows PowerShell 5.1 호환 문법만 사용합니다.
+- PowerShell 스크립트는 Windows PowerShell 5.1 호환 문법만 사용합니다(삼항 연산자, `??`, `ForEach-Object -Parallel` 금지).
+- `.ps1`/`.psd1`은 **UTF-8 BOM**으로 저장합니다(`.editorconfig`). BOM이 없으면 한국어 Windows PowerShell 5.1에서 구문 오류가 납니다.
+- CI(`.github/workflows/ci.yml`)는 Windows PowerShell 5.1과 PowerShell 7 양쪽에서 스크립트를 검사합니다.
 - 지식 문서 형식은 `knowledge/README.md`를 따릅니다(장애 항목은 `### [ID] 제목` + `- **키워드**:` 등 필드).

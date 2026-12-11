@@ -49,7 +49,7 @@
 | `INSTALLDIR` | 설치 폴더 |
 | `DIAGNOSTICS` | Tosca Diagnostics 사용 여부 |
 
-- 래퍼 스크립트: `scripts/Install-ToscaServer.ps1 -Installer <exe> -Https -Thumbprint <tp> -HostName <fqdn>`
+- 래퍼 스크립트: `scripts/Install-ToscaServer.ps1 -Installer <exe> -Protocol Https -Thumbprint <tp> -HostName <fqdn>`
 - ⚠️ 인자 이름은 버전마다 바뀔 수 있습니다. 대상 버전의 "Install Tosca Server in unattended mode" 문서를 최종 확인하세요.
 
 ## 설치 후 기본 구성

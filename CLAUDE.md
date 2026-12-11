@@ -18,3 +18,9 @@
 - 지식 추가: `knowledge/README.md`의 작성 규칙(근거 등급 ✅/⚠️, 장애 항목 `### [ID] 제목` + 필드 형식)을 지킵니다.
 - MCP 서버 테스트: `cd mcp-server && pip install -e ".[test]" && pytest -q`
 - PowerShell 스크립트는 PS 5.1 호환 문법만 사용합니다(삼항 연산자, `??`, `ForEach-Object -Parallel` 금지).
+- `.ps1`/`.psd1`은 **UTF-8 BOM**으로 저장합니다(`.editorconfig`). BOM이 없으면 한국어 Windows PowerShell 5.1(코드 페이지 949)에서 구문 오류가 납니다.
+  검사: `pwsh -File tests/ps/Test-AnsiCodePageParse.ps1 -Path scripts,tests/ps -CodePage 949,932,936,1252`
+- 전체 테스트: `pip install -e "./mcp-server[test]" && python -m pytest -q mcp-server/tests tests`
+  (PowerShell 동작 테스트는 `pwsh`→`powershell` 순으로 찾고, `TOSCA_TEST_PWSH`로 실행 파일을 지정할 수 있음)
+- CI(`.github/workflows/ci.yml`)는 Ubuntu에서 pytest, Windows에서 **Windows PowerShell 5.1과 PowerShell 7 양쪽**으로 코드 페이지 구문 검사·스크립트 테스트를,
+  PowerShell 7에서 PSScriptAnalyzer 호환성 검사(`tests/PSScriptAnalyzerSettings.psd1`)를 실행합니다.

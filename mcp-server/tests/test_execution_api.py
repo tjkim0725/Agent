@@ -24,6 +24,7 @@ RESULT_XML = (
 class _Handler(BaseHTTPRequestHandler):
     calls: list = []
     polls = 0
+    result = (200, RESULT_XML)
 
     def log_message(self, *args):
         pass
@@ -53,7 +54,8 @@ class _Handler(BaseHTTPRequestHandler):
             _Handler.polls += 1
             return self._send(200, json.dumps({"status": "Completed" if _Handler.polls > 1 else "InProgress"}))
         if "/results" in self.path:
-            return self._send(200, RESULT_XML, "application/xml")
+            code, body = _Handler.result
+            return self._send(code, body, "application/xml")
         self._send(404, "{}")
 
 
@@ -61,6 +63,7 @@ class _Handler(BaseHTTPRequestHandler):
 def mock_server():
     _Handler.calls = []
     _Handler.polls = 0
+    _Handler.result = (200, RESULT_XML)
     httpd = HTTPServer(("127.0.0.1", 0), _Handler)
     t = threading.Thread(target=httpd.serve_forever, daemon=True)
     t.start()
@@ -85,8 +88,31 @@ def test_full_flow(mock_server):
     assert c.status("e-1")["finished"] is True
     res = c.results("e-1")
     assert res["summary"]["tests"] == 3 and res["summary"]["failed_cases"] == ["bad"]
+    assert res["complete"] and res["valid"] and not res["passed"]
     # token reused, not re-fetched
     assert sum(1 for call in _Handler.calls if call[1] == "/tua/connect/token") == 1
+
+
+@pytest.mark.parametrize(
+    "result,complete,valid",
+    [
+        ((206, '<testsuites><testsuite tests="1"><testcase name="a"/></testsuite></testsuites>'), False, True),
+        ((200, "<testsuites><testsuite"), True, False),
+        ((200, "<testsuites/>"), True, False),
+        ((200, "<html><body>login</body></html>"), True, False),
+    ],
+)
+def test_partial_or_invalid_results_never_pass(mock_server, result, complete, valid):
+    _Handler.result = result
+    res = ExecutionApiClient(ExecutionApiConfig(mock_server)).results("e-1")
+    assert (res["complete"], res["valid"], res["passed"]) == (complete, valid, False)
+    assert not res["verdict"].startswith("성공")
+
+
+def test_complete_passing_result_passes(mock_server):
+    _Handler.result = (200, '<testsuite tests="2"><testcase name="a"/><testcase name="b"/></testsuite>')
+    res = ExecutionApiClient(ExecutionApiConfig(mock_server)).results("e-1")
+    assert res["passed"] and res["summary"]["tests"] == 2 and res["verdict"].startswith("성공")
 
 
 def test_auth_error_is_reported(mock_server):

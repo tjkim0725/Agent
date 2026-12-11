@@ -246,7 +246,11 @@ def create_server(kb: KnowledgeBase | None = None, read_only: bool = False) -> A
 
         @server.tool(
             name="execution_results",
-            description="실행 결과(XML)와 요약(테스트 수, 실패 케이스)을 가져옵니다. partial=true면 진행 중 부분 결과.",
+            description=(
+                "실행 결과(XML)와 판정을 가져옵니다. passed=true(전체 결과 HTTP 200 + JUnit 검증 + 실패 0)일 때만 성공입니다. "
+                "complete=false(HTTP 206 부분 결과)나 valid=false(XML 검증 실패·testcase 없음)는 성공으로 보고하지 마세요. "
+                "partial=true면 진행 중 부분 결과를 요청합니다."
+            ),
             annotations=NETWORK_READ,
         )
         def execution_results(execution_id: str, partial: bool = False, include_content: bool = False) -> dict:

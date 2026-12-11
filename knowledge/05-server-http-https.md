@@ -55,14 +55,14 @@ Get-ChildItem Cert:\LocalMachine\My | Where-Object Subject -like '*tosca.corp.lo
 
 ### B. 기존 PFX 가져오기 (공인 CA/타 서버에서 발급)
 ```powershell
-$pwd = Read-Host -AsSecureString "PFX password"
-Import-PfxCertificate -FilePath C:\certs\tosca.pfx -CertStoreLocation Cert:\LocalMachine\My -Password $pwd -Exportable
+$pfxPwd = Read-Host -AsSecureString "PFX password"   # $pwd는 자동 변수(현재 위치)이므로 쓰지 않음
+Import-PfxCertificate -FilePath C:\certs\tosca.pfx -CertStoreLocation Cert:\LocalMachine\My -Password $pfxPwd -Exportable
 ```
 - 중간 CA 인증서가 체인에 포함되어 있는지 확인 (없으면 `Cert:\LocalMachine\CA`에 별도 설치)
 
 ### C. 자체 서명 (테스트 전용)
 ```powershell
-scripts\New-ToscaServerCertificate.ps1 -DnsName tosca.corp.local,tosca -ExportPath C:\certs
+scripts\New-ToscaServerCertificate.ps1 -Mode SelfSigned -DnsName tosca.corp.local,tosca -OutputPath C:\certs -TrustOnThisMachine
 ```
 - 자체 서명은 **모든 클라이언트·CI 에이전트의 신뢰할 수 있는 루트 저장소에 배포**해야 합니다 (GPO 권장).
 - 운영 환경에는 사용하지 않습니다.
