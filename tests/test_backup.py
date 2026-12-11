@@ -6,6 +6,7 @@ so the shims below intercept Get-/Stop-/Start-Service and robocopy.exe without t
 
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import datetime, timedelta
 
@@ -107,6 +108,9 @@ def test_successful_backup_restarts_services_and_prunes_old(ps, env):
     manifest = json.loads(created.joinpath("manifest.json").read_text(encoding="utf-8-sig"))
     assert manifest["status"] == "completed" and manifest["problems"] == []
     assert not env["old"].exists() and env["recent"].exists()  # pruned only past KeepDays
+    hashes = {f["path"].replace("\\", "/"): f["sha256"] for f in manifest["files"]}
+    cfg = created / "config" / "Gateway" / "appsettings.json"
+    assert hashes["config/Gateway/appsettings.json"] == hashlib.sha256(cfg.read_bytes()).hexdigest().upper()
 
 
 def test_stop_failure_restarts_services_already_stopped(ps, env):

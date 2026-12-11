@@ -72,6 +72,15 @@ function Get-InstalledToscaProduct {
     }
 }
 
+function Get-Sha256([string]$Path) {
+    # Get-FileHash 대신 .NET 사용: PowerShell 7에서 시작된 프로세스가 powershell.exe(5.1)를 띄우면 PSModulePath가 섞여
+    # Get-FileHash(Microsoft.PowerShell.Utility 모듈 함수)를 찾지 못하는 경우가 있습니다.
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    $stream = [System.IO.File]::OpenRead($Path)
+    try { return ([System.BitConverter]::ToString($sha.ComputeHash($stream))).Replace('-', '') }
+    finally { $stream.Dispose(); $sha.Dispose() }
+}
+
 function Get-RelativePath([string]$Root, [string]$FullName) {
     return $FullName.Substring($Root.TrimEnd('\', '/').Length).TrimStart('\', '/')
 }
@@ -206,7 +215,7 @@ if ($CertificateThumbprint) {
 $status = if ($problems.Count -eq 0) { 'completed' } else { 'failed' }
 try {
     $files = @(Get-ChildItem -Path $target -Recurse -File | ForEach-Object {
-            [pscustomobject]@{ path = (Get-RelativePath $target $_.FullName); size = $_.Length; sha256 = (Get-FileHash $_.FullName -Algorithm SHA256).Hash }
+            [pscustomobject]@{ path = (Get-RelativePath $target $_.FullName); size = $_.Length; sha256 = (Get-Sha256 $_.FullName) }
         })
     $products = @()
     try { $products = @(Get-InstalledToscaProduct | ForEach-Object { "$($_.DisplayName) $($_.DisplayVersion)".Trim() }) }

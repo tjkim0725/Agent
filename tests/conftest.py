@@ -39,6 +39,24 @@ class PsResult:
         return f"exit={self.code}\n{self.out}"
 
 
+def is_windows_powershell(exe: str | None) -> bool:
+    return bool(exe) and Path(exe).stem.lower() == "powershell"
+
+
+def child_env() -> dict[str, str]:
+    """Environment for the PowerShell under test.
+
+    Windows PowerShell 5.1 started from a PowerShell 7 process tree (CI steps run in pwsh, then python
+    starts powershell.exe) inherits PowerShell 7's PSModulePath and then cannot load its own module
+    commands such as Get-FileHash. Drop PSModulePath so 5.1 builds its default, as on a normal launch.
+    """
+    env = os.environ.copy()
+    if is_windows_powershell(POWERSHELL):
+        for key in [k for k in env if k.upper() == "PSMODULEPATH"]:
+            del env[key]
+    return env
+
+
 def ps_quote(value: str | os.PathLike) -> str:
     """Single-quoted PowerShell literal."""
     return "'" + str(value).replace("'", "''") + "'"
@@ -59,6 +77,7 @@ def run_ps(body: str, tmp_path: Path, timeout: int = 180) -> PsResult:
     proc = subprocess.run(
         [POWERSHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(harness)],
         cwd=tmp_path,
+        env=child_env(),
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         timeout=timeout,

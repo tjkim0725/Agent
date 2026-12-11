@@ -106,6 +106,14 @@ Register-ScheduledTask -TaskName 'Tosca Daily Health' -Action $action -Trigger $
 - JSON으로 파싱되지 않는 설정 파일은 ZIP에 **넣지 않고** `config_masked\_excluded.txt`에 이름만 남깁니다.
 - 수집 기간 안에 바뀐 ProgramData/AppData의 파일 중 JSON은 같은 방식으로 마스킹하고, 그 밖의 파일(.log/.txt 등)은 `Password=…`/`Pwd=…` 패턴만 마스킹합니다. ⚠️ 로그에 다른 형태의 비밀값이 남을 수 있으므로 ZIP을 외부로 보내기 전 한 번 검토하십시오.
 
+## PowerShell 7 환경에서 Windows PowerShell 5.1을 띄울 때
+
+⚠️ PowerShell 7 세션이나 PowerShell 7에서 시작된 도구(CI 에이전트, 스케줄러 래퍼 등)를 거쳐 `powershell.exe`를 실행하면,
+PowerShell 7의 모듈 경로가 `PSModulePath`에 섞여 5.1이 `Get-FileHash` 같은 모듈 명령을 찾지 못할 수 있습니다(이 저장소 CI에서 확인).
+`Backup-ToscaServer.ps1`은 해시를 .NET으로 계산해 영향을 받지 않지만, 다른 스크립트에서 "명령을 찾을 수 없음" 오류가 나면
+시작 메뉴의 Windows PowerShell에서 실행하거나 `cmd /c "set PSModulePath=&& powershell -NoProfile -File .\<스크립트>.ps1 ..."`처럼
+`PSModulePath`를 비운 상태로 실행하십시오.
+
 ## 인증서 스크립트 실행 환경
 
 `New-ToscaServerCertificate.ps1`과 `Backup-ToscaServer.ps1 -CertificateThumbprint`는 Windows PKI 모듈 cmdlet
