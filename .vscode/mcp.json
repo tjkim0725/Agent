@@ -1,0 +1,13 @@
+{
+  "servers": {
+    "tosca-expert": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": ["--from", "${workspaceFolder}/mcp-server", "tosca-expert-mcp"]
+    },
+    "tosca-commander": {
+      "type": "http",
+      "url": "http://127.0.0.1:46248/mcp"
+    }
+  }
+}

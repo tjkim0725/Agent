@@ -1,0 +1,30 @@
+{
+  "mcpServers": {
+    "tosca-expert": {
+      "command": "tosca-expert-mcp",
+      "args": [],
+      "env": {
+        "TOSCA_SERVER_URL": "https://tosca.corp.local"
+      }
+    },
+    "tosca-commander": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote@latest", "http://127.0.0.1:46248/mcp", "--allow-http"]
+    },
+    "ToscaCloudMcpServer": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "mcp-remote@latest",
+        "https://<tenant>.my.tricentis.com/<spaceId>/_mcp/api/mcp",
+        "56874",
+        "--host",
+        "127.0.0.1",
+        "--static-oauth-client-info",
+        "{\"client_id\":\"MCPServer\"}",
+        "--static-oauth-client-metadata",
+        "{\"scope\":\"tta\"}"
+      ]
+    }
+  }
+}

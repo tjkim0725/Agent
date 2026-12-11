@@ -1,0 +1,24 @@
+# OpenAI Codex CLI / Codex IDE 확장 — ~/.codex/config.toml 에 추가 (Windows: %USERPROFILE%\.codex\config.toml)
+# 필요한 서버만 남기십시오. 자동 병합: scripts\Set-ToscaMcpClientConfig.ps1 -Client Codex -Target Commander|Cloud|Expert
+
+# 1) Tosca Expert (이 저장소의 지식·진단·구성 생성 도구)
+#    사전: pip install ./mcp-server  또는  uv tool install ./mcp-server
+[mcp_servers.tosca-expert]
+command = "tosca-expert-mcp"
+args = []
+# Execution API 도구를 쓸 때만 (비밀값은 여기 쓰지 말고 OS 환경 변수 TOSCA_CLIENT_ID/TOSCA_CLIENT_SECRET로 설정)
+# env = { TOSCA_SERVER_URL = "https://tosca.corp.local" }
+
+# 2) Tosca Commander MCP (Tosca 2026.1 LTS Patch 1+, Commander 실행 + 워크스페이스 열림 상태)
+#    ⚠️ Codex 버전에 따라 HTTP(url) 서버에 기능 플래그가 필요할 수 있습니다: `codex mcp list`로 확인
+[mcp_servers.tosca-commander]
+url = "http://127.0.0.1:46248/mcp"
+
+# 3) Tosca Cloud MCP (OAuth, mcp-remote 브리지 — Node.js 필요)
+#    <tenant>, <spaceId>를 바꾸십시오. 가능하면 Tosca Cloud 화면에서 제공하는 구성을 그대로 복사하십시오.
+[mcp_servers.tosca-cloud]
+command = "npx"
+args = ["-y", "mcp-remote@latest", "https://<tenant>.my.tricentis.com/<spaceId>/_mcp/api/mcp", "56874",
+        "--host", "127.0.0.1",
+        "--static-oauth-client-info", "{\"client_id\":\"MCPServer\"}",
+        "--static-oauth-client-metadata", "{\"scope\":\"tta\"}"]

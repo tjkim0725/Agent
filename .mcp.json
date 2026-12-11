@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "tosca-expert": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": ["--from", "./mcp-server", "tosca-expert-mcp"]
+    }
+  }
+}
